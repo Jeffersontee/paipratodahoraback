@@ -20,6 +20,7 @@ class ServiceOrderRouter {
         this.router.get('/:id', ServiceOrderController.get);
         this.router.patch('/:id/status', ServiceOrderController.updateStatus);
         this.router.patch('/:id/assign-technician', ServiceOrderController.assignTechnician);
+        this.router.patch('/:id/claim', ServiceOrderController.claimOrder);
         this.router.patch('/:id/accept-schedule', ServiceOrderController.acceptSchedule);
         this.router.patch('/:id/propose-schedule', ServiceOrderController.proposeNewSchedule);
         this.router.patch('/:id/cancel', ServiceOrderController.cancelOrder);

@@ -5,6 +5,7 @@ import Company from '../models/company.model';
 import Unit from '../models/unit.model';
 import Address from '../models/address.model';
 import Rating from '../models/rating.model';
+import Service from '../models/service.model';
 import { AuditService } from '../services/AuditService';
 import { NotificationService } from '../services/NotificationService';
 import { GeoUtils } from '../utils/GeoUtils';
@@ -50,6 +51,11 @@ export class ServiceOrderController {
                     // Colaborador / Técnico:
                     if (authUser.role === 'operator' && authUser.company_id) {
                         filter.company_id = authUser.company_id;
+                    } else if (req.query.available === 'true' || req.query.scope === 'radar') {
+                        // Oportunidades abertas no Radar para colaboradores aceitarem
+                        filter.collaborator_id = null;
+                        filter.show_to_technician = true;
+                        filter.current_status = { $in: ['APROVADO', 'SOLICITADO', 'DATA_SUGERIDA', 'PROPOSTO'] };
                     } else {
                         // Técnico de campo: estritamente suas próprias ordens de serviço
                         filter.collaborator_id = authUser._id;
@@ -68,6 +74,10 @@ export class ServiceOrderController {
             // Filtro opcional por Unidade/Filial
             if (req.query.unit_id) {
                 filter.unit_id = req.query.unit_id;
+            }
+            if (req.query.available === 'true') {
+                filter.collaborator_id = null;
+                filter.show_to_technician = true;
             }
 
             if (req.query.start_date || req.query.end_date) {
@@ -144,13 +154,66 @@ export class ServiceOrderController {
             const trend = Number(gut_trend) || 1;
             const score = gravity * urgency * trend;
 
+                        let finalServiceId = service_id;
+            if (!finalServiceId || !Types.ObjectId.isValid(finalServiceId)) {
+                const serviceName = req.body.service_name || req.body.title;
+                let foundService = null;
+                if (serviceName) {
+                    foundService = await Service.findOne({ 
+                        $or: [
+                            { name: new RegExp(serviceName.trim(), 'i') },
+                            { name: new RegExp(serviceName.trim().split(' ')[0], 'i') }
+                        ]
+                    });
+                    if (!foundService) {
+                        foundService = await Service.create({
+                            name: serviceName.trim(),
+                            description: req.body.observations || req.body.notes || 'Atendimento residencial e comercial sob demanda',
+                            category: req.body.category || 'Geral',
+                            price: Number(req.body.client_price) || 120,
+                            status: 'ACTIVE'
+                        });
+                    }
+                }
+                if (!foundService) {
+                    foundService = await Service.findOne({ name: /torneira|tomada|manuten/i }) || await Service.findOne();
+                }
+                if (foundService) {
+                    finalServiceId = foundService._id;
+                }
+            }
+
             const syncedNotes = (observations || notes || '').toString().trim();
+
+            const numClientPrice = Number(client_price) || 0;
+            let finalTechPrice = Number(technician_price);
+            if (!finalTechPrice || isNaN(finalTechPrice) || finalTechPrice <= 0) {
+                finalTechPrice = Math.round(numClientPrice * 0.60 * 100) / 100;
+            }
+            const platformShare = Math.round(numClientPrice * 0.40 * 100) / 100;
+
+            const paymentMode = req.body.payment_mode === 'PARTIAL_30' ? 'PARTIAL_30' : 'FULL';
+            const paymentMethod = req.body.payment_method || 'PIX';
+
+            let depositAmount = numClientPrice;
+            let remainingAmount = 0;
+            if (paymentMode === 'PARTIAL_30') {
+                depositAmount = Math.round(numClientPrice * 0.30 * 100) / 100;
+                remainingAmount = Math.round((numClientPrice - depositAmount) * 100) / 100;
+            }
+
+            let cardFeeAmount = 0;
+            const cardFeeRate = Number(req.body.card_fee_rate) || 0.0399;
+            if (paymentMethod === 'CREDIT_CARD' || paymentMethod === 'DEBIT_CARD') {
+                cardFeeAmount = Math.round(depositAmount * cardFeeRate * 100) / 100;
+            }
+            const totalCharged = Math.round((depositAmount + cardFeeAmount) * 100) / 100;
 
             const order = new ServiceOrder({
                 company_id: finalCompanyId,
                 unit_id: finalUnitId,
                 address_id: address_id || null,
-                service_id,
+                service_id: finalServiceId,
                 collaborator_id: cleanCollaboratorId,
                 user_id: userId,
                 scheduled_date,
@@ -174,6 +237,16 @@ export class ServiceOrderController {
                 client_price_addition: Number(client_price_addition) || 0,
                 technician_price: Number(technician_price) || 0,
                 contract_type: contract_type || 'avulso',
+                payment_mode: paymentMode,
+                payment_method: paymentMethod,
+                payment_status: paymentMode === 'PARTIAL_30' ? 'PARTIALLY_PAID' : 'PENDING',
+                deposit_amount: depositAmount,
+                remaining_amount: remainingAmount,
+                card_fee_rate: cardFeeRate,
+                card_fee_amount: cardFeeAmount,
+                total_charged: totalCharged,
+                platform_fee: platformShare,
+                technician_fee: finalTechPrice,
                 show_to_technician: !!show_to_technician,
                 proposed_date: proposed_date || null,
                 schedule_pending_client_approval: !!schedule_pending_client_approval,
@@ -306,6 +379,11 @@ export class ServiceOrderController {
                 const t = Number(updateData.gut_trend) || 1;
                 updateData.gut_score = g * u * t;
             }
+
+            if (updateData.company_id === '' || updateData.company_id === 'null') updateData.company_id = null;
+            if (updateData.unit_id === '' || updateData.unit_id === 'null') updateData.unit_id = null;
+            if (updateData.user_id === '' || updateData.user_id === 'null') updateData.user_id = null;
+            if (updateData.address_id === '' || updateData.address_id === 'null') updateData.address_id = null;
 
             if (updateData.collaborator_id !== undefined) {
                 if (
@@ -750,6 +828,61 @@ export class ServiceOrderController {
 
             const populated = await order.populate(DEFAULT_SERVICE_ORDER_POPULATE);
             const sanitized = ServiceOrderController.sanitizeServiceOrdersForUser(populated, (req as any).user?.type);
+
+            return res.status(200).json({
+                success: true,
+                data: sanitized
+            });
+        } catch (e: any) {
+            next(e);
+        }
+    }
+
+    
+    static async claimOrder(req: Request, res: Response, next: NextFunction) {
+        try {
+            const authUser = (req as any).user;
+            if (!authUser) {
+                req.errorStatus = 401;
+                throw new Error('Não autenticado.');
+            }
+
+            const order = await ServiceOrder.findById(req.params.id);
+            if (!order) {
+                req.errorStatus = 404;
+                throw new Error('Ordem de serviço não encontrada.');
+            }
+
+            if (order.collaborator_id) {
+                req.errorStatus = 422;
+                throw new Error('Este atendimento já foi assumido por outro profissional.');
+            }
+
+            order.collaborator_id = authUser._id;
+            order.current_status = 'AGENDADO';
+            order.show_to_technician = true;
+
+            order.timeline.push({
+                status: 'AGENDADO',
+                timestamp: new Date(),
+                notes: `Chamado aceito pelo profissional ${authUser.name || 'Técnico'}.`
+            });
+
+            await order.save();
+            NotificationService.sendServiceOrderPush(order._id.toString(), 'AGENDADO');
+
+            await AuditService.log(req, {
+                action: 'SERVICE_ORDER_CLAIM',
+                module: 'service-orders',
+                severity: 'info',
+                details: {
+                    order_id: order._id,
+                    collaborator_id: authUser._id
+                }
+            });
+
+            const populated = await order.populate(DEFAULT_SERVICE_ORDER_POPULATE);
+            const sanitized = ServiceOrderController.sanitizeServiceOrdersForUser(populated, authUser.type);
 
             return res.status(200).json({
                 success: true,

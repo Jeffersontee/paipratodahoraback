@@ -20,6 +20,7 @@ class UserRouter {
         // this.router.get('/send/verification/email', GlobalMiddleWare.auth, UserController.resendVerificationEmail);
         // this.router.get('/send/reset/password/token', UserController.sendResetPasswordOtp);
         // this.router.get('/verify/resetPasswordToken', UserController.verifyResetPasswordToken);
+        this.router.get('/customers', GlobalMiddleWare.auth, UserController.listCustomers);
         this.router.get('/profile', GlobalMiddleWare.auth, UserController.profile);
         this.router.get('/staff', GlobalMiddleWare.auth, UserController.listStaff);
         this.router.get('/staff/:id', GlobalMiddleWare.auth, UserController.getStaffById);

@@ -46,9 +46,11 @@ export class UserController {
                 phone,
                 password: hash,
                 name,
-                type,
-                status,
+                type: type || 'user',
+                role: req.body.role || (type === 'collaborator' ? 'technician' : undefined),
+                status: status || 'active',
                 fcm_token: fcm_token || null,
+                technician_profile: req.body.technician_profile || undefined,
                 privacy_consent
             };
 
@@ -1126,6 +1128,40 @@ export class UserController {
     }
 
     // --- Super Admin & Company Staff (Usuários Globais e da Empresa) ---
+
+    /**
+     * GET /api/users/customers
+     * Lista clientes finais (PF) para seleção em ordens de serviço e operações
+     */
+    static async listCustomers(req: Request, res: Response, next: NextFunction) {
+        try {
+            const query = (req.query.query || req.query.search || '').toString().trim();
+            const filter: any = { type: 'user' };
+
+            if (query) {
+                filter.$or = [
+                    { name: { $regex: query, $options: 'i' } },
+                    { email: { $regex: query, $options: 'i' } },
+                    { phone: { $regex: query, $options: 'i' } },
+                    { cpf: { $regex: query, $options: 'i' } }
+                ];
+            }
+
+            const customers = await User.find(filter)
+                .populate('company_id', 'name cnpj')
+                .select('_id name email phone cpf photo company_id createdAt status')
+                .sort({ name: 1 })
+                .limit(100)
+                .lean();
+
+            return res.status(200).json({
+                success: true,
+                data: customers
+            });
+        } catch (e: any) {
+            next(e);
+        }
+    }
 
     static async listStaff(req: Request, res: Response, next: NextFunction) {
         try {

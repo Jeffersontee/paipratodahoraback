@@ -496,8 +496,8 @@ export class PaymentOnboardingController {
             let paymentConfig: any = null;
             let activeGateway = 'mercado_pago';
 
-            if (user.type === 'super_admin') {
-                const superUser: any = await User.findById(user.aud)
+            if (user.type === 'super_admin' || user.type === 'user' || !user.company_id) {
+                const superUser: any = await User.findOne({ type: 'super_admin' })
                     .select('global_payment_config gateway_provider')
                     .lean();
                 paymentConfig = superUser?.global_payment_config;

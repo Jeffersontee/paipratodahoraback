@@ -12,6 +12,9 @@ const planSchema = new mongoose.Schema({
     description: { type: String },
     features: [{ type: String }],
     catalog_module_enabled: { type: Boolean, default: true },
+    target_audience: { type: String, enum: ['all', 'company', 'customer'], default: 'company' },
+    included_orders_per_month: { type: Number, default: 0 },
+    contract_terms: { type: String, default: '' },
     status: { type: String, required: true, default: 'active' },
     created_at: { type: Date, required: true, default: Date.now },
     updated_at: { type: Date, required: true, default: Date.now }

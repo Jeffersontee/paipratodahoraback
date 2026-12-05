@@ -43,6 +43,16 @@ export interface IServiceOrder {
     technician_price?: number;
     requested_by?: string;
     contract_type?: 'subscription' | 'avulso';
+    payment_mode?: 'FULL' | 'PARTIAL_30';
+    payment_method?: 'PIX' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'CASH';
+    payment_status?: 'PENDING' | 'PARTIALLY_PAID' | 'PAID' | 'REFUNDED';
+    deposit_amount?: number;
+    remaining_amount?: number;
+    card_fee_rate?: number;
+    card_fee_amount?: number;
+    total_charged?: number;
+    platform_fee?: number;
+    technician_fee?: number;
     client_comment?: string;
     client_stars?: number;
     show_to_technician?: boolean;
@@ -136,6 +146,16 @@ const ServiceOrderSchema = new Schema<IServiceOrderDocument>(
         technician_price: { type: Number, default: 0 },
         requested_by: { type: String },
         contract_type: { type: String, enum: ['subscription', 'avulso'], default: 'avulso' },
+        payment_mode: { type: String, enum: ['FULL', 'PARTIAL_30'], default: 'FULL' },
+        payment_method: { type: String, enum: ['PIX', 'CREDIT_CARD', 'DEBIT_CARD', 'CASH'], default: 'PIX' },
+        payment_status: { type: String, enum: ['PENDING', 'PARTIALLY_PAID', 'PAID', 'REFUNDED'], default: 'PENDING' },
+        deposit_amount: { type: Number, default: 0 },
+        remaining_amount: { type: Number, default: 0 },
+        card_fee_rate: { type: Number, default: 0.0399 },
+        card_fee_amount: { type: Number, default: 0 },
+        total_charged: { type: Number, default: 0 },
+        platform_fee: { type: Number, default: 0 },
+        technician_fee: { type: Number, default: 0 },
         client_comment: { type: String, required: false },
         client_stars: { type: Number, required: false },
         show_to_technician: { type: Boolean, default: false },
