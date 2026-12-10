@@ -54,6 +54,7 @@ class UserRouter {
     }
 
     deleteRoutes() {
+        this.router.delete('/me', GlobalMiddleWare.auth, UserController.deleteMe);
         this.router.delete('/staff/:id', GlobalMiddleWare.auth, UserController.deleteStaff);
     }
 }

@@ -887,6 +887,43 @@ export class UserController {
      * GET /api/users/pos-search-customers
      * Permite que o operador do PDV pesquise por clientes cadastrados (type: 'user')
      */
+    static async deleteMe(req: Request, res: Response, next: NextFunction) {
+        try {
+            const userId = req.user?.aud;
+            if (!userId) {
+                req.errorStatus = 401;
+                throw new Error('Usuário não autenticado.');
+            }
+            const user: any = await User.findById(userId);
+            if (!user) {
+                req.errorStatus = 404;
+                throw new Error('Usuário não encontrado.');
+            }
+            if (user.type === 'super_admin') {
+                req.errorStatus = 403;
+                throw new Error('Contas de Super Admin não podem ser excluídas pelo aplicativo.');
+            }
+            const anonymizedEmail = `deleted_${user._id}_${Date.now()}@anonymized.local`;
+            await User.findByIdAndUpdate(user._id, {
+                name: 'Usuário Excluído',
+                email: anonymizedEmail,
+                phone: '',
+                cpf: '',
+                photo: '',
+                fcm_token: '',
+                status: 'inactive',
+                deleted_at: new Date(),
+                updated_at: new Date()
+            });
+            return res.status(200).json({
+                success: true,
+                message: 'Conta excluída e dados pessoais anonimizados com sucesso conforme a LGPD.'
+            });
+        } catch (e: any) {
+            next(e);
+        }
+    }
+
     static async searchCustomersForPos(req: Request, res: Response, next: NextFunction) {
         const query = (req.query.query as string) || '';
         try {
