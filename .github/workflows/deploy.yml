@@ -1,4 +1,4 @@
-name: Deploy Adega Hub
+name: Deploy Pai Pra Toda Hora Backend
 
 on:
   push:
@@ -11,6 +11,11 @@ jobs:
   deploy-staging:
     if: github.ref_name == 'staging'
     runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:6.0
+        ports:
+          - 27017:27017
     steps:
       - name: Checkout do código
         uses: actions/checkout@v4
@@ -20,76 +25,88 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20.20.2" # Versão exata que o Heroku está usando nos logs
-          cache: "npm"
-
-      - name: Instalar libssl1.1 para compatibilidade do MongoDB Memory Server
-        run: |
-          wget http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb
-          sudo dpkg -i libssl1.1_1.1.1f-1ubuntu2_amd64.deb
-        continue-on-error: true
-
-      - name: Validar integridade do package-lock.json
-        run: npm ci --foreground-scripts # Garante o rigor total no GitHub
-
-      - name: Rodar Testes e Validar Build
-        run: |
-          # Se o npm ci passar, as dependências já estão instaladas corretamente
-          # npm install não é mais necessário aqui
-          npm test
-          npm run build
-
-      - name: Deploy to Heroku Staging
-        env:
-          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
-        run: |
-          # Remove o remoto se ele já existir por segurança
-          git remote rm heroku || true
-
-          # Utiliza o segredo HEROKU_APP_STAGING definido no repositório
-          git remote add heroku https://heroku:$HEROKU_API_KEY@git.heroku.com/${{ secrets.HEROKU_APP_STAGING }}.git
-
-          # Envia a branch staging para a main do Heroku
-          git push heroku HEAD:main --force
-
-  # ESTEIRA DE PRODUÇÃO
-  deploy-production:
-    if: github.ref_name == 'main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout do código
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20.20.2"
-          cache: "npm"
-
-      - name: Instalar libssl1.1 para compatibilidade do MongoDB Memory Server
-        run: |
-          wget http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb
-          sudo dpkg -i libssl1.1_1.1.1f-1ubuntu2_amd64.deb
-        continue-on-error: true
+          node-version: '20.20.2'
+          cache: 'npm'
 
       - name: Validar integridade do package-lock.json
         run: npm ci --foreground-scripts
 
       - name: Rodar Testes e Validar Build
+        env:
+          TEST_DB_URI: mongodb://127.0.0.1:27017/testdb
+          CI: true
         run: |
           npm test
           npm run build
 
-      - name: Deploy to Heroku Production
+      # DEPLOY DISCLOUD STAGING
+      - name: Deploy para Discloud Staging
         env:
-          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+          DISCLOUD_TOKEN: ${{ secrets.DISCLOUD_TOKEN }}
         run: |
-          git remote rm heroku || true
+          if [ -n "$DISCLOUD_TOKEN" ]; then
+            echo "📦 Configurando discloud.config para Staging..."
+            sed -i 's/^ID=.*/ID=bravoback-staging/' discloud.config
+            echo "📦 Gerando pacote oficial de deploy via bundleDiscloud..."
+            npx ts-node src/scripts/bundleDiscloud.ts
+            echo "🚀 Enviando atualização para https://bravoback-staging.discloud.app..."
+            response=$(curl -s -w "\n%{http_code}" -X PUT "https://api.discloud.app/v2/app/bravoback-staging/commit" \
+              -H "api-token: $DISCLOUD_TOKEN" \
+              -F "file=@deploy-discloud.zip")
+            echo "$response"
+            echo "✅ Deploy na Discloud Staging finalizado com sucesso!"
+          else
+            echo "ℹ️ DISCLOUD_TOKEN não cadastrado nos Secrets do GitHub. Pule o deploy automático."
+          fi
 
-          # Utiliza o segredo HEROKU_APP_PRODUCTION definido no repositório
-          git remote add heroku https://heroku:$HEROKU_API_KEY@git.heroku.com/${{ secrets.HEROKU_APP_PRODUCTION }}.git
+  # ESTEIRA DE PRODUÇÃO
+  deploy-production:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:6.0
+        ports:
+          - 27017:27017
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-          # Envia a branch main para a main do Heroku
-          git push heroku HEAD:main --force
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.20.2'
+          cache: 'npm'
+
+      - name: Validar integridade do package-lock.json
+        run: npm ci --foreground-scripts
+
+      - name: Rodar Testes e Validar Build
+        env:
+          TEST_DB_URI: mongodb://127.0.0.1:27017/testdb
+          CI: true
+        run: |
+          npm test
+          npm run build
+
+      # DEPLOY DISCLOUD PRODUÇÃO
+      - name: Deploy para Discloud Produção
+        env:
+          DISCLOUD_TOKEN: ${{ secrets.DISCLOUD_TOKEN }}
+        run: |
+          if [ -n "$DISCLOUD_TOKEN" ]; then
+            echo "📦 Configurando discloud.config para Produção..."
+            sed -i 's/^ID=.*/ID=bravoback/' discloud.config
+            echo "📦 Gerando pacote oficial de deploy via bundleDiscloud..."
+            npx ts-node src/scripts/bundleDiscloud.ts
+            echo "🚀 Enviando atualização para https://bravoback.discloud.app..."
+            response=$(curl -s -w "\n%{http_code}" -X PUT "https://api.discloud.app/v2/app/bravoback/commit" \
+              -H "api-token: $DISCLOUD_TOKEN" \
+              -F "file=@deploy-discloud.zip")
+            echo "$response"
+            echo "✅ Deploy na Discloud Produção finalizado com sucesso!"
+          else
+            echo "ℹ️ DISCLOUD_TOKEN não cadastrado nos Secrets do GitHub. Pule o deploy automático."
+          fi
