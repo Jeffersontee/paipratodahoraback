@@ -47,8 +47,8 @@ jobs:
           if [ -n "$DISCLOUD_TOKEN" ]; then
             echo "📦 Configurando discloud.config para Staging..."
             sed -i 's/^ID=.*/ID=bravoback-staging/' discloud.config
-            echo "📦 Gerando pacote oficial de deploy via bundleDiscloud..."
-            npx ts-node src/scripts/bundleDiscloud.ts
+            echo "📦 Gerando pacote oficial de deploy (deploy-discloud.zip)..."
+            zip -r deploy-discloud.zip dist package.json package-lock.json discloud.config
             echo "🚀 Enviando atualização para https://bravoback-staging.discloud.app..."
             response=$(curl -s -w "\n%{http_code}" -X PUT "https://api.discloud.app/v2/app/bravoback-staging/commit" \
               -H "api-token: $DISCLOUD_TOKEN" \
@@ -99,8 +99,8 @@ jobs:
           if [ -n "$DISCLOUD_TOKEN" ]; then
             echo "📦 Configurando discloud.config para Produção..."
             sed -i 's/^ID=.*/ID=bravoback/' discloud.config
-            echo "📦 Gerando pacote oficial de deploy via bundleDiscloud..."
-            npx ts-node src/scripts/bundleDiscloud.ts
+            echo "📦 Gerando pacote oficial de deploy (deploy-discloud.zip)..."
+            zip -r deploy-discloud.zip dist package.json package-lock.json discloud.config
             echo "🚀 Enviando atualização para https://bravoback.discloud.app..."
             response=$(curl -s -w "\n%{http_code}" -X PUT "https://api.discloud.app/v2/app/bravoback/commit" \
               -H "api-token: $DISCLOUD_TOKEN" \
